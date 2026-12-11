@@ -65,3 +65,26 @@ run `mvn compile exec:java`. Keep the password in your local configuration.
 The demo creates, reads, updates, and deletes a company and a member in one
 transaction. It checks that names with apostrophes survive a round trip and that
 a member can clear their company affiliation. A failed demo rolls back its changes.
+
+## Invoice review
+
+After loading the schema, install the review view from the repository root.
+
+```bash
+psql -X -h localhost -p 5432 -U hub_owner -d the_hub -v ON_ERROR_STOP=1 -f invoice_review.sql
+```
+
+Staff can use the view to find non-void invoices whose billed amount differs from
+the base fee recorded for their historical plan terms.
+
+```sql
+SELECT *
+FROM hub.invoice_fee_review
+ORDER BY billing_month, invoice_no;
+```
+
+In the sample, Bright Asare's January invoice `INV-009` is GHS 2,000 against a
+GHS 900 base fee. The view shows the GHS 1,100 difference and flags that the
+terms date came from the billing month because the issue date is missing. Staff
+can use that information to look for the original issue date or an explanation
+such as an extra charge or discount before responding to a dispute.
