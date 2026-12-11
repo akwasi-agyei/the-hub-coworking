@@ -38,3 +38,30 @@ See the lab brief for the full list. In short:
    update and delete and a small runnable demo. Every query must use parameters: never
    build SQL by pasting values into a string.
 5. Your design rationale and one improvement beyond the brief.
+
+## Run the JDBC demo
+
+Use JDK 17 or later and Maven. The demo can connect to your existing PostgreSQL
+server. Use the host, port, database, and user from your PostgreSQL connection.
+If the lab database is fresh, initialize it from the repository root.
+
+```bash
+psql -X -h localhost -p 5432 -U hub_owner -d the_hub -v ON_ERROR_STOP=1 -f schema.sql -f seed.sql
+```
+
+In IntelliJ, open **Run → Edit Configurations**, select the configuration for
+`coworking.Demo`, and set these environment variables. If you connect through
+IntelliJ's Database tool, use the same connection details in the Java run configuration.
+
+| Variable | Value |
+| --- | --- |
+| `JDBC_URL` | Defaults to `jdbc:postgresql://localhost:5432/the_hub` |
+| `JDBC_USER` | Defaults to `hub_owner` |
+| `JDBC_PASSWORD` | That role's PostgreSQL password |
+
+Run `coworking.Demo` in IntelliJ, or set the same variables in your shell and
+run `mvn compile exec:java`. Keep the password in your local configuration.
+
+The demo creates, reads, updates, and deletes a company and a member in one
+transaction. It checks that names with apostrophes survive a round trip and that
+a member can clear their company affiliation. A failed demo rolls back its changes.
