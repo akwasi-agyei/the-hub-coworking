@@ -24,21 +24,107 @@ A member can have many successive membership periods and can return to the same 
 
 ```mermaid
 erDiagram
-    COMPANY o|--o{ MEMBER : company_id
-    MEMBER ||--o{ MEMBERSHIP_PERIOD : member_id
-    PLAN ||--o{ MEMBERSHIP_PERIOD : plan_id
-    PLAN ||--o{ PLAN_PRICE : plan_id
-    ACTOR o|--o{ MEMBERSHIP_PERIOD : changed_by
-    MEMBER ||--o{ BOOKING : member_id
-    RESOURCE ||--o{ BOOKING : resource_id
-    MEMBERSHIP_PERIOD ||--o{ INVOICE : membership_period_id
-    PLAN_PRICE ||--o{ INVOICE : plan_price_id
+    COMPANY o|..o{ MEMBER : company_id
+    MEMBER ||..o{ MEMBERSHIP_PERIOD : member_id
+    PLAN ||..o{ MEMBERSHIP_PERIOD : plan_id
+    PLAN ||..o{ PLAN_PRICE : plan_id
+    ACTOR o|..o{ MEMBERSHIP_PERIOD : changed_by
+    MEMBER ||..o{ BOOKING : member_id
+    RESOURCE ||..o{ BOOKING : resource_id
+    MEMBERSHIP_PERIOD ||..o{ INVOICE : membership_period_id
+    PLAN_PRICE ||..o{ INVOICE : plan_price_id
     BOOKING ||--o| INVOICE_BOOKING : booking_id
-    INVOICE ||--o{ INVOICE_BOOKING : invoice_no
-    MEMBER ||--o{ MEMBER_NOTE : member_id
-    COMPANY ||--o{ COMPANY_NOTE : company_id
-    ACTOR ||--o{ AUDIT_EVENT : actor_id
+    INVOICE ||..o{ INVOICE_BOOKING : invoice_no
+    MEMBER ||..o{ MEMBER_NOTE : member_id
+    COMPANY ||..o{ COMPANY_NOTE : company_id
+    ACTOR ||..o{ AUDIT_EVENT : actor_id
+
+    COMPANY {
+        bigint company_id PK
+        text name
+    }
+    MEMBER {
+        bigint member_id PK
+        bigint company_id FK "Nullable"
+        text display_name "Nullable"
+        text email UK
+    }
+    RESOURCE {
+        bigint resource_id PK
+        text name
+        text resource_type "ROOM or DESK"
+    }
+    PLAN {
+        bigint plan_id PK
+        text code UK
+        text membership_category
+        boolean allows_physical_booking
+    }
+    ACTOR {
+        bigint actor_id PK
+        text name UK
+    }
+    MEMBERSHIP_PERIOD {
+        bigint membership_period_id PK
+        bigint member_id FK
+        bigint plan_id FK
+        date effective_from
+        date effective_until "Nullable"
+        bigint changed_by FK "Nullable"
+    }
+    PLAN_PRICE {
+        bigint plan_price_id PK
+        bigint plan_id FK
+        date effective_from
+        date effective_until "Nullable"
+        numeric monthly_fee_ghs "Precision 12, scale 2"
+        integer included_room_hours
+        numeric extra_room_hour_ghs "Precision 12, scale 2"
+    }
+    BOOKING {
+        bigint booking_id PK
+        bigint member_id FK
+        bigint resource_id FK
+        timestamp hour_starting "Local time without time zone"
+    }
+    INVOICE {
+        text invoice_no PK
+        bigint membership_period_id FK
+        bigint plan_price_id FK
+        date billing_month
+        date issued_on "Nullable for legacy imports"
+        boolean legacy_import
+        numeric amount_ghs "Precision 12, scale 2"
+        text status
+    }
+    INVOICE_BOOKING {
+        bigint booking_id PK, FK
+        text invoice_no FK
+        numeric charge_ghs "Nullable, precision 12, scale 2"
+    }
+    MEMBER_NOTE {
+        bigint member_note_id PK
+        bigint member_id FK
+        text note_text
+    }
+    COMPANY_NOTE {
+        bigint company_note_id PK
+        bigint company_id FK
+        text note_text
+    }
+    AUDIT_EVENT {
+        bigint audit_event_id PK
+        bigint actor_id FK
+        timestamptz occurred_at
+        text record_type
+        bigint record_id
+        text action
+        jsonb before_values "Nullable for inserts"
+        jsonb after_values "Nullable for deletes"
+    }
 ```
+
+**Key legend:** PK = primary key, FK = foreign key, UK = unique key. Composite unique keys are `RESOURCE (resource_type, name)` and `BOOKING (resource_id, hour_starting)`. The solid line from `BOOKING` identifies `INVOICE_BOOKING` through its primary key. Dashed lines indicate foreign keys outside the child’s primary key.
 
 | Record | Identifier and relationships | Other data and rules |
 | --- | --- | --- |
