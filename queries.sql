@@ -16,6 +16,7 @@ SELECT room.name AS room,
        round(count(booking.booking_id)::numeric / count(*), 4) AS utilization_share
 FROM hub.resource AS room
 CROSS JOIN opening_slots
+-- A booking is joined to its own resource ID, so desk bookings cannot match a room.
 LEFT JOIN hub.booking AS booking
     ON booking.resource_id = room.resource_id
     AND booking.hour_starting = opening_slots.slot_start
@@ -24,25 +25,30 @@ GROUP BY room.resource_id, room.name
 ORDER BY room.name;
 
 -- 2. Sum non-void January and February invoices per member, including members with zero invoiced amounts.
+WITH invoiced_by_member AS (
+    SELECT period.member_id,
+           sum(invoice.amount_ghs) FILTER (
+               WHERE invoice.billing_month = DATE '2025-01-01'
+           ) AS january_invoiced_ghs,
+           sum(invoice.amount_ghs) FILTER (
+               WHERE invoice.billing_month = DATE '2025-02-01'
+           ) AS february_invoiced_ghs
+    FROM hub.invoice AS invoice
+    JOIN hub.membership_period AS period USING (membership_period_id)
+    WHERE invoice.billing_month IN (DATE '2025-01-01', DATE '2025-02-01')
+      AND invoice.status <> 'VOID'
+    GROUP BY period.member_id
+)
 SELECT member.email,
        member.display_name,
-       coalesce(sum(invoice.amount_ghs) FILTER (
-           WHERE invoice.billing_month = DATE '2025-01-01'
-       ), 0) AS january_invoiced_ghs,
-       coalesce(sum(invoice.amount_ghs) FILTER (
-           WHERE invoice.billing_month = DATE '2025-02-01'
-       ), 0) AS february_invoiced_ghs
+       coalesce(totals.january_invoiced_ghs, 0) AS january_invoiced_ghs,
+       coalesce(totals.february_invoiced_ghs, 0) AS february_invoiced_ghs
 FROM hub.member AS member
-LEFT JOIN hub.membership_period AS period ON period.member_id = member.member_id
-LEFT JOIN hub.invoice AS invoice
-    ON invoice.membership_period_id = period.membership_period_id
-    AND invoice.billing_month IN (DATE '2025-01-01', DATE '2025-02-01')
-    AND invoice.status <> 'VOID'
-GROUP BY member.member_id, member.email, member.display_name
+LEFT JOIN invoiced_by_member AS totals USING (member_id)
 ORDER BY member.email;
 
 -- 3. Find members whose February room hours fall below their allowance as of February 28.
-WITH february_room_hours AS (
+WITH february_room_bookings AS (
     SELECT booking.member_id, count(*) AS hours_booked
     FROM hub.booking AS booking
     JOIN hub.resource AS resource USING (resource_id)
@@ -65,7 +71,7 @@ JOIN hub.plan AS plan ON plan.plan_id = period.plan_id
 JOIN hub.plan_price AS price
     ON price.plan_id = plan.plan_id
     AND daterange(price.effective_from, price.effective_until, '[)') @> DATE '2025-02-28'
-LEFT JOIN february_room_hours AS usage ON usage.member_id = member.member_id
+LEFT JOIN february_room_bookings AS usage ON usage.member_id = member.member_id
 WHERE coalesce(usage.hours_booked, 0) < price.included_room_hours
 ORDER BY room_hours_unused DESC, member.email;
 

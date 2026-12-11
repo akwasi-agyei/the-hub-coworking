@@ -1,5 +1,5 @@
 -- From the repository root, initialize an empty database:
--- psql -X -v ON_ERROR_STOP=1 -f schema.sql -f seed.sql
+-- sh setup-db.sh
 -- Add your usual psql connection options or set PGDATABASE and related variables.
 BEGIN;
 SET LOCAL search_path TO hub, pg_catalog;
@@ -49,12 +49,13 @@ UPDATE raw_invoice SET member_email = lower(btrim(member_email));
 UPDATE raw_plan_change SET member_email = lower(btrim(member_email));
 
 INSERT INTO actor (name)
-SELECT changed_by FROM raw_plan_change
-UNION
-SELECT 'CSV import';
+SELECT DISTINCT changed_by FROM raw_plan_change;
 
-SELECT set_config('hub.actor_id', actor_id::text, true)
-FROM actor WHERE name = 'CSV import';
+-- Set the audit actor from the inserted row. A failed insert aborts the import.
+WITH import_actor AS (
+    INSERT INTO actor (name) VALUES ('CSV import') RETURNING actor_id
+)
+SELECT set_config('hub.actor_id', actor_id::text, true) FROM import_actor;
 
 INSERT INTO company (name)
 SELECT DISTINCT company
@@ -100,27 +101,24 @@ SELECT plan.plan_id, DATE '2025-01-01', raw_plan.monthly_fee_ghs,
 FROM raw_plan JOIN plan USING (code);
 
 -- Prefer the oldest logged old plan, then the booking export.
--- Efua appears only in invoices. Both of her recorded amounts match STUDIO.
-WITH first_change AS (
+-- Efua's STUDIO plan is the explicit inference documented in MODEL.md.
+-- Invoice amounts can include adjustments, so they are never used as join keys.
+WITH oldest_plan_change AS (
     SELECT DISTINCT ON (member_email) member_email, old_plan
     FROM raw_plan_change
     ORDER BY member_email, changed_on
 ), booking_plan AS (
     SELECT DISTINCT member_email, current_plan FROM raw_booking
-), first_invoice AS (
-    SELECT DISTINCT ON (member_email) member_email, amount_ghs
-    FROM raw_invoice
-    ORDER BY member_email, billing_month, invoice_no
+), invoice_only_plan (member_email, plan_code) AS (
+    VALUES ('efua@greenghana.org', 'STUDIO')
 ), period_starts AS (
     SELECT member.email AS member_email,
-           coalesce(first_change.old_plan, booking_plan.current_plan, raw_plan.code) AS plan_code,
+           coalesce(oldest_plan_change.old_plan, booking_plan.current_plan, invoice_only_plan.plan_code) AS plan_code,
            DATE '2025-01-01' AS effective_from, NULL::text AS changed_by
     FROM member
-    LEFT JOIN first_change ON first_change.member_email = member.email
+    LEFT JOIN oldest_plan_change ON oldest_plan_change.member_email = member.email
     LEFT JOIN booking_plan ON booking_plan.member_email = member.email
-    LEFT JOIN first_invoice ON first_invoice.member_email = member.email
-        AND first_change.old_plan IS NULL AND booking_plan.current_plan IS NULL
-    LEFT JOIN raw_plan ON raw_plan.monthly_fee_ghs = first_invoice.amount_ghs
+    LEFT JOIN invoice_only_plan ON invoice_only_plan.member_email = member.email
     UNION ALL
     SELECT member_email, new_plan, changed_on, changed_by FROM raw_plan_change
 ), periods AS (
@@ -146,7 +144,8 @@ JOIN resource ON resource.name = raw.resource_name AND resource.resource_type = 
 WHERE raw.booking_id <> 45
 ORDER BY raw.booking_id;
 
-SELECT setval(pg_get_serial_sequence('hub.booking', 'booking_id'), max(booking_id)) FROM booking;
+SELECT setval(pg_get_serial_sequence('hub.booking', 'booking_id'), max(booking_id), true)
+FROM booking;
 
 -- The first of the billing month supplies the legacy terms date.
 -- Preserve the billed amount even when it differs from the inferred monthly fee,

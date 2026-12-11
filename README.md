@@ -16,15 +16,27 @@ data lives this way.
 
 ## Setting up PostgreSQL
 
-The lab uses **PostgreSQL**. The quickest setup is Docker:
+The lab uses **PostgreSQL**. A PostgreSQL server running in WSL works, and
+Docker is another option. This container password is for local development only.
 
 ```bash
 docker run --name labdb -e POSTGRES_PASSWORD=lab -p 5432:5432 -d postgres:17
 ```
 
-Then connect with any client (psql, IntelliJ's database tool, DBeaver) to
-`localhost:5432`, user `postgres`, password `lab`. Load the CSV files with your
-client's import tool or with `\copy` in psql.
+An existing WSL installation can be prepared from the repository root. Create
+the role and database once, then run the setup script against the empty database.
+
+```bash
+sudo service postgresql start
+sudo -u postgres createuser --pwprompt hub_owner
+sudo -u postgres createdb --owner=hub_owner the_hub
+sh setup-db.sh
+```
+
+The script loads the schema, seed data and invoice review view. It uses
+`localhost:5432`, `hub_owner` and `the_hub` by default. Override them with
+`PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE` if needed. For the Docker example,
+run `PGUSER=postgres PGDATABASE=postgres sh setup-db.sh` and enter its local password.
 
 ## What you hand in
 
@@ -41,13 +53,8 @@ See the lab brief for the full list. In short:
 
 ## Run the JDBC demo
 
-Use JDK 17 or later and Maven. The demo can connect to your existing PostgreSQL
-server. Use the host, port, database, and user from your PostgreSQL connection.
-If the lab database is fresh, initialize it from the repository root.
-
-```bash
-psql -X -h localhost -p 5432 -U hub_owner -d the_hub -v ON_ERROR_STOP=1 -f schema.sql -f seed.sql
-```
+Use JDK 17 or later, Maven and the initialized database. The JDBC URL and role
+below are defaults for the local setup. Set overrides to match another connection.
 
 In IntelliJ, open **Run → Edit Configurations**, select the configuration for
 `coworking.Demo`, and set these environment variables. If you connect through
@@ -60,15 +67,28 @@ IntelliJ's Database tool, use the same connection details in the Java run config
 | `JDBC_PASSWORD` | That role's PostgreSQL password |
 
 Run `coworking.Demo` in IntelliJ, or set the same variables in your shell and
-run `mvn compile exec:java`. Keep the password in your local configuration.
+run the following command from the repository root. The Exec Maven Plugin in
+`pom.xml` launches `coworking.Demo`. Keep the password in your local configuration.
+
+```bash
+mvn compile exec:java
+```
 
 The demo creates, reads, updates, and deletes a company and a member in one
 transaction. It checks that names with apostrophes survive a round trip and that
 a member can clear their company affiliation. A failed demo rolls back its changes.
 
+## Run the integration tests
+
+With the seed loaded and the JDBC environment variables set in your shell, run
+`mvn test`. JUnit tests exercise both DAOs, rejection of duplicate room and desk
+bookings, and protection of issued invoice terms. Each test rolls back its
+transaction. GitHub Actions runs the same tests on a fresh PostgreSQL 17 database.
+
 ## Invoice review
 
-After loading the schema, install the review view from the repository root.
+The setup script installs the view. If you loaded the schema and seed manually
+and still need the view, install it from the repository root.
 
 ```bash
 psql -X -h localhost -p 5432 -U hub_owner -d the_hub -v ON_ERROR_STOP=1 -f invoice_review.sql

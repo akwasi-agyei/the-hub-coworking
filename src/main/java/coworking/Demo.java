@@ -1,6 +1,5 @@
 package coworking;
 
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.UUID;
 
@@ -8,11 +7,7 @@ public final class Demo {
     private Demo() {}
 
     public static void main(String[] args) throws SQLException {
-        String url = System.getenv().getOrDefault("JDBC_URL", "jdbc:postgresql://localhost:5432/the_hub");
-        String user = System.getenv().getOrDefault("JDBC_USER", "hub_owner");
-        String password = System.getenv("JDBC_PASSWORD");
-
-        try (var connection = DriverManager.getConnection(url, user, password)) {
+        try (var connection = DatabaseConnection.open()) {
             connection.setAutoCommit(false);
             try {
                 exerciseCrud(new CompanyDao(connection), new MemberDao(connection));
@@ -26,30 +21,44 @@ public final class Demo {
                 throw failure;
             }
         }
+        // This standalone demo reports its result to the terminal or IntelliJ run console.
         System.out.println("Company and member CRUD passed. Demo records have been removed.");
     }
 
     private static void exerciseCrud(CompanyDao companies, MemberDao members) throws SQLException {
-        String companyName = "O'Neil Design";
-        long companyId = companies.create(companyName);
-        check(companies.findById(companyId).orElseThrow().name().equals(companyName), "Company read");
+        var company = createCompany(companies);
+        var member = createMember(members, company.id());
+        verifyCompanyUpdate(companies, company.id());
+        verifyMemberUpdate(members, member);
+        check(members.delete(member.id()) && members.findById(member.id()).isEmpty(), "Member delete");
+        check(companies.delete(company.id()) && companies.findById(company.id()).isEmpty(), "Company delete");
+    }
 
+    private static Company createCompany(CompanyDao companies) throws SQLException {
+        String name = "O'Neil Design";
+        var company = new Company(companies.create(name), name);
+        check(companies.findById(company.id()).filter(company::equals).isPresent(), "Company read");
+        return company;
+    }
+
+    private static Member createMember(MemberDao members, long companyId) throws SQLException {
         String email = "jdbc-demo-" + UUID.randomUUID() + "@example.com";
-        String memberName = "Amina O'Neil";
-        long memberId = members.create(email, memberName, companyId);
-        check(members.findById(memberId).orElseThrow().equals(
-                new Member(memberId, email, memberName, companyId)), "Member read");
+        String name = "Amina O'Neil";
+        var member = new Member(members.create(email, name, companyId), email, name, companyId);
+        check(members.findById(member.id()).filter(member::equals).isPresent(), "Member read");
+        return member;
+    }
 
+    private static void verifyCompanyUpdate(CompanyDao companies, long companyId) throws SQLException {
         Company renamed = new Company(companyId, "O'Neil Design Studio");
         check(companies.update(renamed), "Company update");
-        check(companies.findById(companyId).orElseThrow().equals(renamed), "Updated company read");
+        check(companies.findById(companyId).filter(renamed::equals).isPresent(), "Updated company read");
+    }
 
-        Member independent = new Member(memberId, email, "Amina O'Neil Mensah", null);
+    private static void verifyMemberUpdate(MemberDao members, Member member) throws SQLException {
+        Member independent = new Member(member.id(), member.email(), "Amina O'Neil Mensah", null);
         check(members.update(independent), "Member update");
-        check(members.findById(memberId).orElseThrow().equals(independent), "Updated member read");
-
-        check(members.delete(memberId) && members.findById(memberId).isEmpty(), "Member delete");
-        check(companies.delete(companyId) && companies.findById(companyId).isEmpty(), "Company delete");
+        check(members.findById(member.id()).filter(independent::equals).isPresent(), "Updated member read");
     }
 
     private static void check(boolean succeeded, String operation) {
